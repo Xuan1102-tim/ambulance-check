@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <title>救護車快速檢查</title>
-<meta name="claude:search" content="手機用的救護車裝備逐項檢查表。一次顯示一樣物品和應有數量，按圈代表齊全、按叉填寫現有數量，最後列出缺少的物品與數量，可複製文字。藍底大字、下方兩個大按鈕。又稱裝備點檢表、車檢清單。">
+<meta name="claude:search" content="手機用的救護車裝備檢查清單。依位置列出物品和應有數量，點圓圈打勾代表齊全，勾好的移到底部；按有缺可填現有數量，最後列出缺少的物品與數量，可複製文字。白底清單，樣子像手機備忘錄。又稱裝備點檢表、車檢清單。">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap">
 <style>
@@ -13,7 +13,6 @@ body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Noto Sans TC
 #app{min-height:100%;display:flex;flex-direction:column}
 .in{width:100%;max-width:640px;margin:0 auto;padding:18px 20px}
 .top{background:var(--blue);color:#fff}
-.grow{flex:1;display:flex}.grow .in{display:flex;flex-direction:column;justify-content:center}
 h1{font-size:clamp(32px,9vw,46px);line-height:1.15;margin:0;font-weight:900;overflow-wrap:anywhere}
 h2{font-size:20px;margin:24px 0 6px}
 p{margin:8px 0}.soft{color:var(--soft)}
@@ -28,12 +27,15 @@ button:disabled{opacity:.45;cursor:default}
 .top button{border-color:#ffffff80}
 .bar{height:8px;background:#ffffff40;border-radius:4px;margin-top:12px}.bar i{display:block;height:100%;background:#fff;border-radius:4px}
 .where{font-size:19px;font-weight:700;margin:0 0 8px}
-.qty{font-size:30px;font-weight:900;margin:14px 0 0;line-height:1.25}
-.parts{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 20px;font-size:18px}
-.ox{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.ox button{min-height:128px;color:#fff;font-size:19px;border:0}
-.ox svg{display:block;width:56px;height:56px;margin:0 auto 6px;fill:none;stroke:#fff;stroke-width:9;stroke-linecap:round}
-#yes{background:#0b4aa8}#no{background:var(--redfill)}
+.stick{position:sticky;top:0;z-index:2}.stick .in{padding-block:10px 12px}.stick .bar{margin-top:10px}
+.item{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line)}
+.tick{flex:1;display:flex;align-items:center;gap:14px;text-align:left;border:0;border-radius:8px;padding:10px 0;min-height:60px;font-weight:400}
+.tick b{display:block;font-size:19px;line-height:1.35;overflow-wrap:anywhere}.tick small{display:block;font-size:15px;color:var(--soft);line-height:1.45}
+.dot{flex:none;width:32px;height:32px;border:2.5px solid light-dark(#9aa3b2,#7d8ba3);border-radius:50%;display:grid;place-items:center}
+.dot svg{width:18px;height:18px;fill:none;stroke:#fff;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round;visibility:hidden}
+[aria-checked=true] .dot{background:#d99a00;border-color:#d99a00}[aria-checked=true] .dot svg{visibility:visible}[aria-checked=true] b{color:var(--soft);font-weight:400}
+.tick small.lack{color:var(--red)}
+.item>.no{flex:none;color:var(--red);padding:8px 12px}
 .part{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
 .part b{display:block}.part small{color:var(--soft);font-size:15px}
 .step{display:flex;gap:6px;flex:none}.step button{width:48px;padding:0;font-size:24px}
@@ -147,17 +149,19 @@ const ROUTES={
 const listOf=r=>ROUTES[r][2].flatMap(l=>ITEMS.filter(x=>x.loc===l));
 const KEY='amb-check-v1',app=document.getElementById('app'),$=i=>document.getElementById(i);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-let S={view:'start',route:null,i:0,ans:{},draft:null,edit:false,end:null},lock=0;
+let S={view:'start',route:null,cur:null,ans:{},draft:null,edit:false,end:null},lock=0,timer=0,pos=0;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
-const go=o=>{Object.assign(S,o);save();draw();scrollTo(0,0)};
+const go=(o,y=0)=>{clearTimeout(timer);timer=0;Object.assign(S,o);save();draw();scrollTo(0,y)};
 const lacks=(x,a)=>x.parts.flatMap((p,k)=>{const h=a.have[k];
   if(p.n===null)return h?[]:[p.label?p.label+'：缺少或異常':'缺少或異常'];
   return h<p.n?[`${p.label?p.label+' ':''}缺 ${p.n-h} ${p.unit}（應有 ${p.n}，現有 ${h}）`]:[]});
 const describe=(x,a)=>{const l=lacks(x,a);if(!l.length)l.push('數量足夠，但有狀況');if(a.note.trim())l.push('備註：'+a.note.trim());return l};
 const ready=(x,d)=>d.have.every(h=>h!==null)&&(lacks(x,d).length>0||d.note.trim()!=='');
-const after=()=>{const L=listOf(S.route);lock=Date.now()+350;
-  if(S.edit||S.i+1>=L.length)go({view:'end',edit:false,draft:null,end:Date.now()});
-  else go({view:'check',i:S.i+1,draft:null})};
+const allDone=()=>listOf(S.route).every(x=>S.ans[x.id]);
+const toList=()=>{lock=Date.now()+350;if(allDone())go({view:'end',edit:false,draft:null,end:Date.now()});else go({view:'list',edit:false,draft:null,end:null},pos)};
+const after=()=>S.edit?go({view:'end',edit:false,draft:null,end:Date.now()}):toList();
+const openBad=(x,edit)=>{const a=S.ans[x.id],one=x.parts.length===1;pos=scrollY;
+  go({view:'bad',cur:x.id,edit,draft:a&&!a.ok?structuredClone(a):{ok:false,note:'',have:x.parts.map(p=>p.n===null?!one:one&&p.n===1?0:p.n)}})};
 const time=t=>new Date(t).toLocaleString('zh-TW',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
 const groups=()=>{const L=listOf(S.route);return {L,bad:L.filter(x=>S.ans[x.id]&&!S.ans[x.id].ok),none:L.filter(x=>!S.ans[x.id])}};
 const report=()=>{const {L,bad,none}=groups();return [`救護車檢查（${ROUTES[S.route][0]}）${time(S.end)}`,`共 ${L.length} 項：有缺 ${bad.length} 項，未檢查 ${none.length} 項`,
@@ -167,34 +171,24 @@ const btn=(id,t,c='')=>`<button id="${id}" class="${c}">${t}</button>`;
 function draw(){
   if(S.view==='start'){
     const done=S.route&&Object.keys(S.ans).length;
-    app.innerHTML=`<header class="top"><div class="in"><h1>救護車快速檢查</h1><p>有且數量夠按 ○，有缺按 ✗。最後會列出缺什麼、缺幾個。</p></div></header><main class="in">`+
+    app.innerHTML=`<header class="top"><div class="in"><h1>救護車快速檢查</h1><p>有且數量夠就點圓圈打勾，不夠就按「有缺」。最後會列出缺什麼、缺幾個。</p></div></header><main class="in">`+
     (done?btn('resume',`繼續上次：${ROUTES[S.route][0]}（已檢查 ${done} 項）`,'main wide')+'<p class="soft">選下面任一項會重新開始，上次的結果會清除。</p>':'')+
     Object.entries(ROUTES).map(([k,r])=>`<button id="r-${k}" class="route wide">${r[0]}，共 ${listOf(k).length} 項<small>${r[1]}</small></button>`).join('')+'</main>';
-    if(done)$('resume').onclick=()=>go({view:S.end?'end':'check'});
-    Object.keys(ROUTES).forEach(k=>$('r-'+k).onclick=()=>{lock=Date.now()+350;go({view:'check',route:k,i:0,ans:{},draft:null,edit:false,end:null})});
+    if(done)$('resume').onclick=()=>go({view:S.end?'end':'list'});
+    Object.keys(ROUTES).forEach(k=>$('r-'+k).onclick=()=>{lock=Date.now()+350;pos=0;go({view:'list',route:k,cur:null,ans:{},draft:null,edit:false,end:null})});
     return;
   }
   if(S.view==='end')return drawEnd();
-  const L=listOf(S.route),x=L[S.i],a=S.ans[x.id];
-  const head=`<div class="in"><div class="row">${btn('prev',S.edit?'回結果':S.i?'上一項':'回首頁')}<b>${S.i+1} / ${L.length}</b>${btn('finish','看結果')}</div><div class="bar"><i style="width:${(S.i+1)/L.length*100}%"></i></div></div>`;
-  const name=`<p class="where">${x.loc}</p><h1>${esc(x.name)}</h1>`;
-  if(S.view==='check'){
-    app.innerHTML=`<header class="top">${head}</header><main class="top grow"><div class="in">${name}<p class="qty">${x.qty?'應有 '+esc(x.qty):'原表未填數量'}</p>`+
-    (x.parts[0].label?`<ul class="parts">${x.parts.map(p=>`<li>${esc(p.label)}${p.n!==null?` <b>${p.n} ${p.unit}</b>`:''}</li>`).join('')}</ul>`:'')+
-    (a?`<p>上次選擇：${a.ok?'○ 齊全':'✗ '+esc(describe(x,a).join('；'))}</p>`:'')+
-    `</div></main><footer class="in"><div class="ox"><button id="yes"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="22"/></svg>齊全</button><button id="no"><svg viewBox="0 0 60 60" aria-hidden="true"><path d="M11 11 49 49M49 11 11 49"/></svg>有缺</button></div>${btn('skip','先跳過','wide')}</footer>`;
-    $('yes').onclick=()=>{if(Date.now()<lock)return;S.ans[x.id]={ok:true};after()};
-    $('no').onclick=()=>{if(Date.now()<lock)return;const one=x.parts.length===1;
-      go({view:'bad',draft:a&&!a.ok?structuredClone(a):{ok:false,note:'',have:x.parts.map(p=>p.n===null?!one:one&&p.n===1?0:p.n)}})};
-    $('skip').onclick=()=>{if(Date.now()>=lock)after()};
-  }else{
+  if(S.view==='list')return drawList();
+  const x=ITEMS.find(y=>y.id===S.cur);
+  {
     const d=S.draft,multi=x.parts.length>1;
-    app.innerHTML=`<header class="top">${head}<div class="in">${name}</div></header><main class="in"><h2 style="margin-top:0">現在有多少？</h2>`+
+    app.innerHTML=`<header class="top"><div class="in"><p class="where">${x.loc}</p><h1>${esc(x.name)}</h1></div></header><main class="in"><h2 style="margin-top:0">現在有多少？</h2>`+
     x.parts.map((p,k)=>`<div class="part"><div><b>${esc(p.label||'現有數量')}</b><small>${p.n===null?(multi?'缺少或異常就點右邊':'原表沒有固定數量'):`應有 ${p.n} ${p.unit}`}</small></div>`+
       (p.n===null?`<button id="t${k}" class="tog" aria-pressed="${!d.have[k]}">${d.have[k]?'正常':'有缺'}</button>`:
       `<div class="step"><button id="m${k}" aria-label="減少">−</button><input id="q${k}" inputmode="numeric" maxlength="3" aria-label="${esc(p.label||x.name)}現有數量" value="${d.have[k]??''}"><button id="p${k}" aria-label="增加">+</button></div>`)+'</div>').join('')+
     (multi?btn('zero','全部都沒有','wide'):'')+
-    `<label for="note">備註（可不填）</label><input id="note" maxlength="100" placeholder="例如：過期、損壞、剩 1 個" value="${esc(d.note)}"><p id="msg" class="lack status" aria-live="polite"></p>${btn('ok',S.edit?'儲存並回結果':'記錄，下一項','main wide')}${btn('cancel','按錯了，返回','wide')}</main>`;
+    `<label for="note">備註（可不填）</label><input id="note" maxlength="100" placeholder="例如：過期、損壞、剩 1 個" value="${esc(d.note)}"><p id="msg" class="lack status" aria-live="polite"></p>${btn('ok',S.edit?'儲存，回結果':'記錄，回清單','main wide')}${S.ans[x.id]?btn('good','改為齊全','wide'):''}${btn('cancel','取消','wide')}</main>`;
     const sync=()=>{save();const r=ready(x,d);$('ok').disabled=!r;$('msg').textContent=d.have.includes(null)?'請填入現有數量':r?(lacks(x,d).join('；')||'數量足夠，會記錄備註'):'請調整現有數量，或填寫備註'};
     x.parts.forEach((p,k)=>{
       if(p.n===null)$('t'+k).onclick=()=>{d.have[k]=!d.have[k];const b=$('t'+k);b.textContent=d.have[k]?'正常':'有缺';b.setAttribute('aria-pressed',!d.have[k]);sync()};
@@ -205,29 +199,48 @@ function draw(){
     if(multi)$('zero').onclick=()=>{d.have=x.parts.map(p=>p.n===null?false:0);save();draw()};
     $('note').oninput=e=>{d.note=e.target.value;sync()};
     $('ok').onclick=()=>{S.ans[x.id]=d;after()};
-    $('cancel').onclick=()=>go({view:'check',draft:null});
+    if($('good'))$('good').onclick=()=>{S.ans[x.id]={ok:true};after()};
+    $('cancel').onclick=()=>S.edit?go({view:'end',edit:false,draft:null}):go({view:'list',draft:null},pos);
     sync();
   }
-  $('prev').onclick=()=>S.edit?go({view:'end',edit:false,draft:null}):S.i?go({view:'check',i:S.i-1,draft:null}):go({view:'start',draft:null});
-  $('finish').onclick=()=>go({view:'end',edit:false,draft:null,end:Date.now()});
+}
+// 清單：未檢查的依位置排在上面，有缺和已打勾的移到底部
+function drawList(){
+  const {L,bad,none}=groups(),ok=L.filter(x=>S.ans[x.id]?.ok);
+  const spec=x=>x.parts[0].label?x.parts.map(p=>esc(p.label)+(p.n!==null?` ${p.n}${p.unit}`:'')).join('、'):'';
+  const row=x=>{const a=S.ans[x.id],on=!!a?.ok,sp=spec(x);
+    return `<div class="item"><button class="tick" role="checkbox" aria-checked="${on}" data-t="${x.id}"><span class="dot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l5 5 9-11"/></svg></span><span><b>${esc(x.name)}</b><small>${a?x.loc+'｜':''}${x.qty?'應有 '+esc(x.qty):'原表未填數量'}</small>${sp?`<small>${sp}</small>`:''}${a&&!a.ok?describe(x,a).map(t=>`<small class="lack">${esc(t)}</small>`).join(''):''}</span></button><button class="no" data-n="${x.id}" aria-label="${esc(x.name)}${a&&!a.ok?'，修改':'，有缺'}">${a&&!a.ok?'修改':'有缺'}</button></div>`};
+  const sec=(t,l)=>l.length?`<h2>${t}</h2>`+l.map(row).join(''):'';
+  app.innerHTML=`<header class="top stick"><div class="in"><div class="row">${btn('home','首頁')}<b id="cnt"></b>${btn('finish','看結果')}</div><div class="bar"><i id="fill"></i></div></div></header><main class="in" style="padding-top:0">`+
+    ROUTES[S.route][2].map(l=>sec(l,none.filter(x=>x.loc===l))).join('')+sec('有缺',bad)+sec('已打勾',ok)+btn('finish2','看結果','main wide')+'</main>';
+  const count=()=>{const n=L.filter(x=>S.ans[x.id]).length;$('cnt').textContent=`${n} / ${L.length}`;$('fill').style.width=n/L.length*100+'%'};
+  count();
+  // 連續點選時先不移動，停手後才重新排序，避免點到別項
+  const settle=()=>{timer=0;const y=scrollY;if(allDone())return toList();lock=Date.now()+350;draw();scrollTo(0,y)};
+  app.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{if(Date.now()<lock)return;const id=b.dataset.t,on=!S.ans[id]?.ok;
+    if(on)S.ans[id]={ok:true};else delete S.ans[id];b.setAttribute('aria-checked',on);save();count();clearTimeout(timer);timer=setTimeout(settle,900)});
+  app.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{if(Date.now()>=lock)openBad(ITEMS.find(x=>x.id===b.dataset.n),false)});
+  $('home').onclick=()=>go({view:'start'});
+  $('finish').onclick=$('finish2').onclick=()=>go({view:'end',end:Date.now()});
 }
 function drawEnd(){
   const {L,bad,none}=groups();
   const title=bad.length?`有 ${bad.length} 項要補`:none.length?'檢查還沒完成':'全部齊全';
-  const row=(x,t)=>`<div class="res"><div><span class="soft">${x.loc}</span><b>${esc(x.name)}</b>${t}</div><button data-id="${x.id}">${S.ans[x.id]?'修改':'檢查'}</button></div>`;
+  const row=(x,t)=>`<div class="res"><div><span class="soft">${x.loc}</span><b>${esc(x.name)}</b>${t}</div>${S.ans[x.id]?`<button data-id="${x.id}">修改</button>`:''}</div>`;
   app.innerHTML=`<header class="top"><div class="in"><h1>${title}</h1><p>${ROUTES[S.route][0]}，共 ${L.length} 項：齊全 ${L.length-bad.length-none.length}、有缺 ${bad.length}、未檢查 ${none.length}<br>${time(S.end)}</p></div></header><main class="in">`+
   (bad.length?'<h2>缺少的物品</h2>'+bad.map(x=>row(x,describe(x,S.ans[x.id]).map(t=>`<span class="lack">${esc(t)}</span>`).join(''))).join(''):'')+
   (none.length?`<h2>還沒檢查</h2>${btn('cont','繼續檢查','main wide')}`+none.map(x=>row(x,'')).join(''):'')+
-  btn('copy','複製結果文字',(none.length?'':'main ')+'wide')+'<p id="msg" class="status" aria-live="polite"></p><textarea id="txt" hidden readonly rows="8" style="width:100%;font:inherit"></textarea>'+btn('home','回首頁','wide')+
+  btn('copy','複製結果文字',(none.length?'':'main ')+'wide')+'<p id="msg" class="status" aria-live="polite"></p><textarea id="txt" hidden readonly rows="8" style="width:100%;font:inherit"></textarea>'+(none.length?'':btn('back','回清單','wide'))+btn('home','回首頁','wide')+
   '<p class="soft">結果只留在這支手機的瀏覽器，不會自動傳送。需要回報時請複製文字貼出。</p></main>';
-  app.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>go({view:'check',edit:true,i:L.findIndex(x=>x.id===b.dataset.id)}));
-  if(none.length)$('cont').onclick=()=>go({view:'check',edit:false,i:L.indexOf(none[0]),end:null});
+  app.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>openBad(ITEMS.find(x=>x.id===b.dataset.id),true));
+  if(none.length)$('cont').onclick=()=>go({view:'list',edit:false,end:null});
+  if($('back'))$('back').onclick=()=>go({view:'list'});
   $('home').onclick=()=>go({view:'start'});
   $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(report());$('msg').textContent='已複製，可以貼到訊息裡。'}
     catch{const t=$('txt');t.hidden=false;t.value=report();t.focus();t.select();$('msg').textContent='無法自動複製，請長按下方文字複製。'}};
 }
 const boot=d=>{let s=d&&d.S;if(!s)try{s=JSON.parse(localStorage.getItem(KEY));if(s){s.view='start';s.draft=null;s.edit=false}}catch{}
-  if(s&&s.ans&&(!s.route||ROUTES[s.route]))S=s;draw()};
+  if(s&&s.ans&&(!s.route||ROUTES[s.route]))S=s;if(S.view==='check'||(S.view==='bad'&&!S.cur))S.view='list';draw()};
 const hot=window.claude&&window.claude.hot;
 if(hot&&hot.snapshot)hot.snapshot(()=>({S}));
 if(hot&&hot.ready)hot.ready(boot);else boot(hot&&hot.data);
